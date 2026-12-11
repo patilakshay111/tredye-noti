@@ -57,6 +57,20 @@ function createDashboardServer(appController) {
   // Helper to wrap async handlers cleanly
   const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+  // Deployment lock: LOCK_SETTINGS=1 freezes all credential/config writes.
+  // Read-only views keep working; only the repo owner (local clone) can change
+  // settings. Blocks: /api/settings, all /api/upstox write+OAuth routes.
+  const SETTINGS_LOCKED = ['1', 'true', 'yes', 'on'].includes(String(process.env.LOCK_SETTINGS || '').trim().toLowerCase());
+  if (SETTINGS_LOCKED) console.log('Settings are LOCKED on this deployment (LOCK_SETTINGS=1) — config endpoints return 403.');
+  const lockedMw = (_req, res, next) => {
+    if (!SETTINGS_LOCKED) return next();
+    return res.status(403).json({
+      ok: false,
+      locked: true,
+      error: 'Settings are locked on this deployment. Clone the repo to run your own terminal.',
+    });
+  };
+
   // SSE endpoint (real-time push)
   app.get('/api/events', (req, res) => {
     res.writeHead(200, {
@@ -116,7 +130,7 @@ function createDashboardServer(appController) {
   );
 
   // Update settings
-  app.post('/api/settings', (req, res) => {
+  app.post('/api/settings', lockedMw, (req, res) => {
     const updated = appController.updateConfig(req.body || {});
     res.json({ ok: true, config: updated });
   });
@@ -127,7 +141,7 @@ function createDashboardServer(appController) {
     res.json({ ok: true, status: appController.getUpstoxStatus() });
   });
 
-  app.post('/api/upstox/config', (req, res) => {
+  app.post('/api/upstox/config', lockedMw, (req, res) => {
     const body = req.body || {};
     const out = appController.updateUpstoxConfig(body);
     res.json(out);
@@ -135,6 +149,7 @@ function createDashboardServer(appController) {
 
   app.post(
     '/api/upstox/token',
+    lockedMw,
     asyncHandler(async (req, res) => {
       try {
         const token = req.body?.token ?? req.body?.accessToken ?? '';
@@ -147,7 +162,7 @@ function createDashboardServer(appController) {
     })
   );
 
-  app.get('/api/upstox/login', (_req, res) => {
+  app.get('/api/upstox/login', lockedMw, (_req, res) => {
     try {
       const url = appController.upstox.getAuthUrl();
       res.redirect(302, url);
@@ -158,6 +173,7 @@ function createDashboardServer(appController) {
 
   app.get(
     '/api/upstox/callback',
+    lockedMw,
     asyncHandler(async (req, res) => {
       const { code, error, error_description: errorDesc } = req.query;
       if (error) {
@@ -188,7 +204,7 @@ function createDashboardServer(appController) {
     })
   );
 
-  app.post('/api/upstox/disconnect', (_req, res) => {
+  app.post('/api/upstox/disconnect', lockedMw, (_req, res) => {
     const status = appController.disconnectUpstox();
     res.json({ ok: true, status });
   });

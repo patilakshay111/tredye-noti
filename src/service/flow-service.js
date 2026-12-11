@@ -205,6 +205,7 @@ class TredyeFlowService {
     const market = getMarketStatus();
     return {
       sourceMode: this.state.sourceMode,
+      settingsLocked: ['1', 'true', 'yes', 'on'].includes(String(process.env.LOCK_SETTINGS || '').trim().toLowerCase()),
       authStatus: this.state.authStatus,
       hasCredentials: this.client.hasCredentials(),
       upstox: this.upstox.getStatus(),
@@ -1047,9 +1048,11 @@ class TredyeFlowService {
     const { server, broadcast } = createDashboardServer(this);
     this.broadcast = broadcast;
 
+    // HOST env lets hosts like Render reach the port (default stays localhost).
+    const host = process.env.HOST || '127.0.0.1';
     await new Promise((resolve, reject) => {
       server.once('error', reject);
-      server.listen(this.port, '127.0.0.1', resolve);
+      server.listen(this.port, host, resolve);
     });
 
     console.log(`🚀 Tredye Flow Alerts running at ${this.dashboardUrl}`);
