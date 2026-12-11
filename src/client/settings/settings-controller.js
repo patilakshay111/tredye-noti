@@ -282,11 +282,44 @@
     if (disBtn) disBtn.hidden = !(u.connected || u.hasToken);
   };
 
+  // Makes the whole settings page read-only on locked deployments.
+  // Idempotent; values stay visible, only editing is disabled.
+  const applySettingsLock = () => {
+    if (document.body.dataset.settingsLocked === '1') return;
+    document.body.dataset.settingsLocked = '1';
+    const main = document.querySelector('.settings-main');
+    if (main && !document.getElementById('settingsLockedBanner')) {
+      const banner = document.createElement('div');
+      banner.id = 'settingsLockedBanner';
+      banner.setAttribute('role', 'note');
+      banner.style.cssText =
+        'margin:0 0 14px;padding:10px 14px;border:1px solid #6b5a2e;border-radius:10px;' +
+        'background:rgba(232,183,106,.08);color:#e8b76a;font-size:13px;line-height:1.5';
+      banner.textContent =
+        'Settings are read-only on this deployment — managed by the admin. Clone the repo to run your own terminal.';
+      main.prepend(banner);
+    }
+    ['#upstoxTokenForm', '#upstoxForm', '#rulesForm'].forEach(sel => {
+      document
+        .querySelector(sel)
+        ?.querySelectorAll('input, select, textarea, button')
+        .forEach(el => {
+          el.disabled = true;
+        });
+    });
+    const fxToggle = document.getElementById('fxToggleBtn');
+    if (fxToggle) fxToggle.disabled = true;
+  };
+
   const refreshState = async () => {
     try {
       const res = await fetch('/api/state', { cache: 'no-store' });
       if (!res.ok) return;
       const st = await res.json();
+      // Deployment freeze (LOCK_SETTINGS=1): server 403s every config write;
+      // mirror it in the UI so the page is visibly read-only. Local clones
+      // (flag unset) skip this entirely and stay fully editable.
+      if (st && st.settingsLocked) applySettingsLock();
       const u = st.upstox || {};
       upstoxSaved = Boolean(u.hasApiKey && u.configured);
       renderUpstoxStatus(u);
@@ -419,6 +452,7 @@
   if (tokenForm && analyticsInput) {
     tokenForm.addEventListener('submit', async e => {
       e.preventDefault();
+      if (document.body.dataset.settingsLocked === '1') return;
       analyticsInput.required = true;
       if (!validateFormOrFocus(tokenForm)) return;
 
@@ -457,6 +491,7 @@
   if (upstoxForm) {
     upstoxForm.addEventListener('submit', async e => {
       e.preventDefault();
+      if (document.body.dataset.settingsLocked === '1') return;
       const apiKey = keyInput?.value.trim() || '';
       const apiSecret = secretInput?.value.trim() || '';
 
@@ -500,6 +535,7 @@
   const disBtn = document.getElementById('upstoxDisconnectBtn');
   if (disBtn) {
     disBtn.addEventListener('click', async () => {
+      if (document.body.dataset.settingsLocked === '1') return;
       await fetch('/api/upstox/disconnect', { method: 'POST' });
       resetTokenControl(false);
       setFormStatus(tokenStatus, 'Upstox token cleared.', 'ok');
@@ -514,6 +550,7 @@
   if (rulesForm) {
     rulesForm.addEventListener('submit', async e => {
       e.preventDefault();
+      if (document.body.dataset.settingsLocked === '1') return;
       if (!validateFormOrFocus(rulesForm)) return;
 
       const splitList = str =>
